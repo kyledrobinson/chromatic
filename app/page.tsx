@@ -2,15 +2,14 @@
 
 import { useEffect, useMemo, useState, useRef, createContext, useContext } from "react";
 
-type RGB = { r: number; g: number; b: number };
+import { clamp, normalizeHex, hexToRgb, rgbToHex, srgbToLinear, rgbToOklch, oklchToRgb, rgbToDisplayP3, DEFAULT_SEED, type RGB, type OKLCH } from "./colour";
+import { Experiments } from "./experiments";
+
 type HSL = { h: number; s: number; l: number };
-type OKLCH = { l: number; c: number; h: number };
 type CMYK = { c: number; m: number; y: number; k: number };
 type Harmony = "analogous" | "complementary" | "triadic" | "split";
 type Context = "interface" | "editorial" | "packaging" | "data";
 type ContrastLevel = "text" | "large";
-
-const DEFAULT_SEED = "#2457E6";
 
 const ARCHIVE_SEEDS = [
   { name: "Burgundy", value: "#800020", note: "ColorHexa archive" },
@@ -110,6 +109,20 @@ const INSPIRATION_SOURCES: Array<{
   accent: string;
   featured?: boolean;
 }> = [
+  {
+    category: "Experiments",
+    name: "CSS colour mixing",
+    note: "Mixing proportions, colour spaces and hue interpolation in CSS.",
+    href: "https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/color_value/color-mix",
+    accent: "#F35683",
+  },
+  {
+    category: "Experiments",
+    name: "CSS Color 4",
+    note: "The W3C specification for OKLab, OKLCH, Display P3 and gamut mapping.",
+    href: "https://www.w3.org/TR/css-color-4/",
+    accent: "#3F6BFF",
+  },
   {
     category: "Anatomy",
     name: "ColorHexa",
@@ -246,42 +259,6 @@ const INSPIRATION_SOURCES: Array<{
   },
 ];
 
-function clamp(value: number, min = 0, max = 1) {
-  return Math.min(max, Math.max(min, value));
-}
-
-function normalizeHex(value: string) {
-  const clean = value.trim().replace(/^#/, "");
-  if (/^[0-9a-f]{3}$/i.test(clean)) {
-    return `#${clean
-      .split("")
-      .map((char) => char + char)
-      .join("")
-      .toUpperCase()}`;
-  }
-  if (/^[0-9a-f]{6}$/i.test(clean)) return `#${clean.toUpperCase()}`;
-  return null;
-}
-
-function hexToRgb(hex: string): RGB {
-  const value = normalizeHex(hex) ?? DEFAULT_SEED;
-  return {
-    r: parseInt(value.slice(1, 3), 16),
-    g: parseInt(value.slice(3, 5), 16),
-    b: parseInt(value.slice(5, 7), 16),
-  };
-}
-
-function channelToHex(value: number) {
-  return Math.round(clamp(value, 0, 255))
-    .toString(16)
-    .padStart(2, "0");
-}
-
-function rgbToHex({ r, g, b }: RGB) {
-  return `#${channelToHex(r)}${channelToHex(g)}${channelToHex(b)}`.toUpperCase();
-}
-
 function rgbToHsl({ r, g, b }: RGB): HSL {
   const [red, green, blue] = [r, g, b].map((value) => value / 255);
   const max = Math.max(red, green, blue);
@@ -298,78 +275,6 @@ function rgbToHsl({ r, g, b }: RGB): HSL {
   }
   const s = delta === 0 ? 0 : delta / (1 - Math.abs(2 * l - 1));
   return { h, s: s * 100, l: l * 100 };
-}
-
-function srgbToLinear(channel: number) {
-  const value = channel / 255;
-  return value <= 0.04045
-    ? value / 12.92
-    : Math.pow((value + 0.055) / 1.055, 2.4);
-}
-
-function linearToSrgb(channel: number) {
-  const value =
-    channel <= 0.0031308
-      ? 12.92 * channel
-      : 1.055 * Math.pow(channel, 1 / 2.4) - 0.055;
-  return clamp(value) * 255;
-}
-
-function rgbToOklch(rgb: RGB): OKLCH {
-  const r = srgbToLinear(rgb.r);
-  const g = srgbToLinear(rgb.g);
-  const b = srgbToLinear(rgb.b);
-  const l = 0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b;
-  const m = 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b;
-  const s = 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b;
-  const lRoot = Math.cbrt(l);
-  const mRoot = Math.cbrt(m);
-  const sRoot = Math.cbrt(s);
-  const lightness =
-    0.2104542553 * lRoot + 0.793617785 * mRoot - 0.0040720468 * sRoot;
-  const a =
-    1.9779984951 * lRoot - 2.428592205 * mRoot + 0.4505937099 * sRoot;
-  const bAxis =
-    0.0259040371 * lRoot + 0.7827717662 * mRoot - 0.808675766 * sRoot;
-  const chroma = Math.sqrt(a * a + bAxis * bAxis);
-  const hue = ((Math.atan2(bAxis, a) * 180) / Math.PI + 360) % 360;
-  return chroma < 1e-6 ? { l: lightness, c: 0, h: 0 } : { l: lightness, c: chroma, h: hue };
-}
-
-function oklchToRgb({ l, c, h }: OKLCH): RGB {
-  const angle = (h * Math.PI) / 180;
-  const a = c * Math.cos(angle);
-  const b = c * Math.sin(angle);
-  const lRoot = l + 0.3963377774 * a + 0.2158037573 * b;
-  const mRoot = l - 0.1055613458 * a - 0.0638541728 * b;
-  const sRoot = l - 0.0894841775 * a - 1.291485548 * b;
-  const ll = lRoot ** 3;
-  const mm = mRoot ** 3;
-  const ss = sRoot ** 3;
-  return {
-    r: linearToSrgb(4.0767416621 * ll - 3.3077115913 * mm + 0.2309699292 * ss),
-    g: linearToSrgb(-1.2684380046 * ll + 2.6097574011 * mm - 0.3413193965 * ss),
-    b: linearToSrgb(-0.0041960863 * ll - 0.7034186147 * mm + 1.707614701 * ss),
-  };
-}
-
-function rgbToDisplayP3(rgb: RGB) {
-  const r = srgbToLinear(rgb.r);
-  const g = srgbToLinear(rgb.g);
-  const b = srgbToLinear(rgb.b);
-  const x = 0.4124564 * r + 0.3575761 * g + 0.1804375 * b;
-  const y = 0.2126729 * r + 0.7151522 * g + 0.072175 * b;
-  const z = 0.0193339 * r + 0.119192 * g + 0.9503041 * b;
-  const p3Linear = [
-    2.4934969 * x - 0.9313836 * y - 0.4027107 * z,
-    -0.829489 * x + 1.762664 * y + 0.0236247 * z,
-    0.0358458 * x - 0.0761724 * y + 0.9568845 * z,
-  ];
-  const encode = (channel: number) =>
-    channel <= 0.003018
-      ? channel * 12.92
-      : 1.055 * Math.pow(Math.max(channel, 0), 1 / 2.4) - 0.055;
-  return p3Linear.map((channel) => clamp(encode(channel)));
 }
 
 function rgbToCmyk({ r, g, b }: RGB): CMYK {
@@ -745,6 +650,7 @@ export default function Home() {
           <nav id="navigation" aria-label="Main navigation" className={menuOpen ? "expanded" : ""}
             onClick={() => setMenuOpen(false)}>
             <a href="#lab">Lab</a>
+            <a href="#experiments">Experiments</a>
             <a href="#system">System</a>
             <a href="#harmony">Harmony</a>
             <a href="#contrast">Contrast</a>
@@ -840,6 +746,12 @@ export default function Home() {
             </div>
           </div>
         </section>
+
+        <Experiments seed={data.seed} copy={copy} apply={value => {
+          setHex(value);
+          setDraft(value);
+          notify("Seed updated to " + value);
+        }} />
 
         <section className="section colour-dna" id="lab">
           <div className="section-heading">
