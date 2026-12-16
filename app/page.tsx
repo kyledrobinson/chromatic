@@ -2,9 +2,9 @@
 
 import { useEffect, useMemo, useState, useRef, createContext, useContext } from "react";
 
-import { clamp, normalizeHex, hexToRgb, rgbToHex, srgbToLinear, rgbToOklch, oklchToRgb, rgbToDisplayP3, DEFAULT_SEED, type RGB, type OKLCH } from "./colour";
+import { sample, chromaLimit, clamp, normalizeHex, hexToRgb, rgbToHex, srgbToLinear, rgbToOklch, oklchToRgb, rgbToDisplayP3, type RGB, type OKLCH } from "./colour";
 import { Experiments } from "./experiments";
-import { Shimmer } from "./shimmer";
+import { Shimmer, useShimmer } from "./shimmer";
 
 type HSL = { h: number; s: number; l: number };
 type CMYK = { c: number; m: number; y: number; k: number };
@@ -498,8 +498,19 @@ export default function Home() {
       notify("Couldn’t copy. Check clipboard permissions.");
     }
   }
-  const [hex, setHex] = useState(DEFAULT_SEED);
-  const [draft, setDraft] = useState(DEFAULT_SEED);
+  const light = useShimmer();
+  const {seed: hex, scene, slot, live, stamp} = light;
+  const [draft, setDraft] = useState<string | null>(null);
+  function pin(value:string) {
+    setDraft(null);
+    light.pin(value);
+  }
+  function follow(index?:number) {
+    setDraft(null);
+    light.follow(index);
+  }
+  const [shadow, low, middle, high, highlight] = scene.tones;
+  const spectrum = scene.tones.join(" ");
   const [harmony, setHarmony] = useState<Harmony>("split");
   const [context, setContext] = useState<Context>("interface");
   const [showResearch, setShowResearch] = useState(false);
@@ -507,7 +518,7 @@ export default function Home() {
   const [contrastLevel, setContrastLevel] = useState<ContrastLevel>("text");
 
   const data = useMemo(() => {
-    const seed = normalizeHex(hex) ?? DEFAULT_SEED;
+    const seed = hex;
     const rgb = hexToRgb(seed);
     const hsl = rgbToHsl(rgb);
     const oklch = rgbToOklch(rgb);
@@ -526,7 +537,7 @@ export default function Home() {
     const toneLevels = [0.97, 0.93, 0.85, 0.75, 0.65, 0.55, 0.45, 0.35, 0.25, 0.17];
     const scale = toneLevels.map((lightness, index) => {
       const edge = Math.min(lightness, 1 - lightness) * 2;
-      const chroma = Math.min(oklch.c * (0.35 + edge * 0.8), 0.22);
+      const chroma = Math.min(oklch.c * (0.35 + edge * 0.8), 0.22, chromaLimit(lightness,oklch.h));
       return {
         step: [50, 100, 200, 300, 400, 500, 600, 700, 800, 900][index],
         hex: rgbToHex(oklchToRgb({ l: lightness, c: chroma, h: oklch.h })),
@@ -536,11 +547,12 @@ export default function Home() {
     const harmonyColors = THEORY[harmony].offsets.map((offset, index) => {
       if (offset === 0) return seed;
       const lightness = clamp(oklch.l + (index % 2 ? 0.09 : -0.06), 0.28, 0.84);
+      const hue = (oklch.h + offset + 360) % 360;
       return rgbToHex(
         oklchToRgb({
           l: lightness,
-          c: Math.min(oklch.c * 0.86, 0.2),
-          h: (oklch.h + offset + 360) % 360,
+          c: Math.min(oklch.c * 0.86, 0.2, chromaLimit(lightness,hue)),
+          h: hue,
         }),
       );
     });
@@ -554,18 +566,19 @@ export default function Home() {
     );
     const ink = bestInk(rgb);
     const tokens = {
-      canvas: scale[0].hex,
-      surface: "#FFFFFF",
+      canvas: sample(scale[0].hex, highlight, "oklab", .34),
+      surface: sample("#FFFFFF", high, "oklab", .095),
       primary: seed,
       onPrimary: ink,
-      text: scale[9].hex,
-      textMuted: scale[7].hex,
-      border: scale[2].hex,
-      subtle: scale[1].hex,
+      text: sample(scale[9].hex, shadow, "oklab", .5),
+      textMuted: sample(scale[7].hex, shadow, "oklab", .22),
+      border: sample(scale[2].hex, low, "oklab", .25),
+      subtle: sample(scale[1].hex, high, "oklab", .22),
       accent: harmonyColors[1],
-      accentAlt: harmonyColors[2],
+      accentAlt: harmonyColors[harmony==="analogous" ? 3 : 2],
     };
     const css = `:root {
+  /* Shimmer spectrum: ${spectrum} */
   /* sRGB fallbacks */
   --colour-canvas: ${tokens.canvas};
   --colour-surface: ${tokens.surface};
@@ -575,6 +588,8 @@ export default function Home() {
   --colour-text-muted: ${tokens.textMuted};
   --colour-border: ${tokens.border};
   --colour-accent: ${tokens.accent};
+  --colour-accent-alt: ${tokens.accentAlt};
+  --colour-subtle: ${tokens.subtle};
 
   /* perceptual source */
   --seed: oklch(${(oklch.l * 100).toFixed(1)}% ${oklch.c.toFixed(3)} ${oklch.h.toFixed(1)});
@@ -611,22 +626,27 @@ export default function Home() {
       tokens,
       css,
     };
-  }, [hex, harmony, contrastLevel]);
+  }, [hex, harmony, contrastLevel, shadow, low, high, highlight, spectrum]);
 
   const commitDraft = () => {
+    if (draft === null) return;
     const normalized = normalizeHex(draft);
+    setDraft(null);
     if (normalized) {
-      setHex(normalized);
-      setDraft(normalized);
+      pin(normalized);
     } else {
-      setDraft(data.seed);
       notify("Use a three- or six-digit hex code.");
     }
   };
 
   return (
     <CopyContext.Provider value={copy}>
-      <main id="top" style={{ "--seed": data.seed } as React.CSSProperties}>
+      <main id="top" style={{
+        "--seed": data.seed, "--sky-low": shadow, "--sky-mid": middle,
+        "--sky-high": highlight, "--sky-glow": high,
+        "--action": data.scale[6].hex, "--action-hover": data.scale[7].hex,
+        "--blue": "light-dark("+data.scale[6].hex+", "+data.scale[2].hex+")",
+      } as React.CSSProperties}>
         <div role="status" className="notice">{notice}</div>
         <header className="site-header"
           onBlur={event => {
@@ -664,24 +684,27 @@ export default function Home() {
               <i /><span>{data.seed}</span>
               <input type="color" value={data.seed} aria-label="Change colour anywhere"
                 onChange={event => {
-                  setHex(event.target.value.toUpperCase());
-                  setDraft(event.target.value.toUpperCase());
+                  pin(event.target.value.toUpperCase());
                 }} />
             </label>
             <AppearancePicker />
           </div>
         </header>
 
-        <Shimmer seed={data.seed} apply={value=>{setHex(value);setDraft(value);}} copy={copy}/>
+        <Shimmer light={light} select={follow} copy={copy}/>
         <section className="hero" id="studio">
           <div className="hero-copy">
+            <div className="studio-stamp">
+              <a href="#top" title="Change location">{stamp}{light.weather ? " · "+scene.label : ""}</a>
+            </div>
             <h2>
               From a swatch
               <br />
               <em>to a system.</em>
             </h2>
             <p className="hero-lede">
-              Pick a colour to build a palette, check contrast and copy the CSS for your interface.
+              {live ? "Local light sets the seed across the lab. Enter a hex code to keep a colour fixed."
+                : "Your seed is fixed. The local spectrum still shapes the mix colours and interface surfaces."}
             </p>
             <div className="seed-controller" aria-label="Seed colour controls">
               <label className="color-well">
@@ -690,8 +713,7 @@ export default function Home() {
                   value={data.seed}
                   onChange={(event) => {
                     const value = event.target.value.toUpperCase();
-                    setHex(value);
-                    setDraft(value);
+                    pin(value);
                   }}
                   aria-label="Choose a seed colour"
                 />
@@ -700,18 +722,22 @@ export default function Home() {
               <label className="hex-field">
                 <span>Seed colour</span>
                 <input
-                  value={draft}
+                  value={draft ?? data.seed}
                   onChange={(event) => setDraft(event.target.value)}
                   onBlur={commitDraft}
                   onKeyDown={(event) => {
                     if (event.key === "Enter") commitDraft();
-                    if (event.key === "Escape") setDraft(data.seed);
+                    if (event.key === "Escape") setDraft(null);
                   }}
                   spellCheck={false}
                   aria-label="Seed colour hex value"
                 />
               </label>
               <CopyButton value={data.seed} />
+            </div>
+            <div className="seed-source">
+              <span>{live ? "Following local light" : "Fixed seed"}</span>
+              <button onClick={()=>live ? pin(data.seed) : follow()}>{live ? "Lock seed" : "Follow local light"}</button>
             </div>
             <div className="archive-strip" aria-label="Archive colour seeds">
               <span className="archive-label">Try a sample</span>
@@ -721,8 +747,7 @@ export default function Home() {
                   key={seed.value}
                   type="button"
                   onClick={() => {
-                    setHex(seed.value);
-                    setDraft(seed.value);
+                    pin(seed.value);
                   }}
                   title={`${seed.note} · ${seed.value}`}
                   aria-pressed={data.seed === seed.value}
@@ -749,9 +774,8 @@ export default function Home() {
           </div>
         </section>
 
-        <Experiments seed={data.seed} copy={copy} apply={value => {
-          setHex(value);
-          setDraft(value);
+        <Experiments seed={data.seed} tones={scene.tones} slot={slot} copy={copy} apply={value => {
+          pin(value);
           notify("Seed updated to " + value);
         }} />
 
@@ -845,7 +869,7 @@ export default function Home() {
               <h2>Interface colours</h2>
             </div>
             <p>
-              See your colours in a sample dashboard. Copy individual CSS variables for text, backgrounds and accents.
+              The spectrum tints the dashboard surfaces. The bars show each local colour’s lightness. Copy any CSS variable.
             </p>
           </div>
 
@@ -869,27 +893,27 @@ export default function Home() {
                   <span>Settings</span>
                 </aside>
                 <div className="preview-content" style={{ color: data.tokens.text }}>
-                  <p>MONDAY / 09:41</p>
-                  <h3>Good morning, Kyle.</h3>
+                  <p>{stamp}{light.weather && " · "+scene.label}</p>
+                  <h3>{light.time ? scene.title.join(" ") : "Your light."}</h3>
                   <div className="preview-cards">
                     <article style={{ backgroundColor: data.tokens.surface, borderColor: data.tokens.border }}>
-                      <span>Active systems</span>
-                      <strong>24</strong>
+                      <span>{light.weather ? "Temperature" : "Lightness"}</span>
+                      <strong>{light.weather ? Math.round(light.weather.temperature_2m)+"°C" : Math.round(data.oklch.l*100)+"%"}</strong>
                       <i style={{ backgroundColor: data.tokens.primary }} />
                     </article>
                     <article style={{ backgroundColor: data.tokens.surface, borderColor: data.tokens.border }}>
-                      <span>Contrast health</span>
-                      <strong>96%</strong>
+                      <span>{light.weather ? "Cloud cover" : "Saturation"}</span>
+                      <strong>{light.weather ? light.weather.cloud_cover : Math.round(data.hsl.s)}%</strong>
                       <i style={{ backgroundColor: data.tokens.accent }} />
                     </article>
                   </div>
-                  <div className="mini-chart" aria-label="Decorative performance chart">
-                    {[43, 62, 52, 78, 68, 92, 84, 100].map((height, index) => (
+                  <div className="mini-chart" role="img" aria-label="Lightness of the five local colours">
+                    {scene.tones.map((tone, index) => (
                       <i
                         key={index}
                         style={{
-                          height: `${height}%`,
-                          backgroundColor: index === 7 ? data.tokens.accent : data.tokens.primary,
+                          height: `${(rgbToOklch(hexToRgb(tone)).l * 100).toFixed(2)}%`,
+                          backgroundColor: tone,
                         }}
                       />
                     ))}
@@ -907,6 +931,8 @@ export default function Home() {
                 ["text-muted", data.tokens.textMuted],
                 ["border", data.tokens.border],
                 ["accent", data.tokens.accent],
+                ["accent-alt", data.tokens.accentAlt],
+                ["subtle", data.tokens.subtle],
               ].map(([name, value]) => (
                 <div className="token-row" key={name}>
                   <i style={{ backgroundColor: value }} />
@@ -922,7 +948,7 @@ export default function Home() {
         <section className="section harmony-section" id="harmony">
           <div className="harmony-copy">
             <h2>Colour harmonies</h2>
-            <p>{THEORY[harmony].note}</p>
+            <p>{THEORY[harmony].note} {live ? "Local light" : "Fixed seed"} · {data.seed}</p>
             <div className="segmented" aria-label="Harmony model">
               {(Object.keys(THEORY) as Harmony[]).map((key) => (
                 <button

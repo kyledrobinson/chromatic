@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { compose, fresh, weatherURL, type Weather, type Point } from "./light";
+import { DEFAULT_SEED } from "./colour";
 import { finishes, mountArt } from "./reflection";
 
 type Place = {name:string; zone?:string} & Point;
@@ -96,16 +97,40 @@ function Location({place,change}:{place?:Place;change:(p?:Place)=>void}){
   </>;
 }
 
-type Props = {seed:string; apply:(hex:string)=>void; copy:(text:string,label:string)=>void};
-
-export function Shimmer({seed,apply,copy}:Props) {
+export function useShimmer() {
   const [place,change]=useState<Place>();
-  const {time,weather,pending,refresh}=useSky(place);
+  const sky=useSky(place);
+  const [pigment,setPigment]=useState(DEFAULT_SEED);
+  const [chosen,setChosen]=useState(2);
+  const [fixed,setFixed]=useState<string | null>(null);
+  // Always calculate from the original pigment, never from a weather-adjusted result.
+  // Keep the pre-hydration palette independent of the server and browser time zones.
+  const scene=compose(new Date(sky.time),pigment,sky.time ? place : {lat:0,lon:0},sky.weather);
+  const live=fixed===null;
+  const slot=live ? chosen : null;
+  const seed=fixed ?? (sky.time ? scene.tones[chosen] : pigment);
+  const clock=(ms:number)=>new Date(ms).toLocaleTimeString("en-GB",{timeZone:place?.zone,hour:"2-digit",minute:"2-digit"});
+  const source=place?.name ?? "Local time";
+  const stamp=sky.time ? source+" · "+clock(sky.time) : source;
+  function pin(hex:string) {
+    if(hex!==seed) setPigment(hex);
+    setFixed(hex);
+  }
+  function follow(index=chosen) {
+    setChosen(index);
+    setFixed(null);
+  }
+  return {...sky,place,change,scene,slot,follow,live,seed,clock,stamp,pin};
+}
+
+type Props = {light:ReturnType<typeof useShimmer>; select:(index:number)=>void; copy:(text:string,label:string)=>void};
+
+export function Shimmer({light,select,copy}:Props) {
+  const {place,change,time,weather,pending,refresh,scene,clock,seed,slot}=light;
   const [mode,setMode]=useState(0);
   const [paused,pause]=useState(true);
   const host=useRef<HTMLDivElement>(null);
   const art=useRef<ReturnType<typeof mountArt>>(undefined);
-  const scene=compose(new Date(time),seed,place,weather);
   const palette=scene.tones.join(" ");
   const {cloud,speed}=scene;
   useEffect(()=>{
@@ -123,7 +148,6 @@ export function Shimmer({seed,apply,copy}:Props) {
   },[palette,mode,paused,speed,cloud,time]);
   useEffect(()=>()=>{art.current?.destroy();art.current=undefined;},[]);
   const zone=place?.zone;
-  const clock=(ms:number)=>new Date(ms).toLocaleTimeString("en-GB",{timeZone:zone,hour:"2-digit",minute:"2-digit"});
   const details=weather ? [scene.label, Math.round(weather.temperature_2m)+"°C",
     weather.cloud_cover+"% cloud",Math.round(weather.wind_speed_10m)+" km/h wind"].join("  ·  ") : "";
   const sun=place ? "Sun "+Math.round(scene.height)+"°" : "";
@@ -163,14 +187,14 @@ export function Shimmer({seed,apply,copy}:Props) {
       </div>
     </div>
     <div className="story-caption">
-      <div><h2>Colours of this moment</h2><p>Choose a swatch to take it into the lab.</p></div>
+      <div><h2>Colours of this moment</h2><p>{slot===null ? "Choose a swatch to reconnect the lab to local light." : "The selected swatch sets the whole system. Pick another to follow it."}</p></div>
       <button onClick={share} disabled={!time || pending}>
         <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><rect x="7" y="7" width="11" height="11" rx="2"/><path d="M4 13H3a1 1 0 0 1-1-1V4a2 2 0 0 1 2-2h8a1 1 0 0 1 1 1v1"/></svg>
         Copy story
       </button>
     </div>
     <div className="sky-palette">
-      {(time ? scene.tones : Array(5).fill(seed)).map((hex,i)=><a key={i} href="#studio" onClick={()=>apply(hex)} aria-label={"Use "+hex+" in the lab"}>
+      {(time ? scene.tones : Array(5).fill(seed)).map((hex,i)=><a key={i} href="#studio" onClick={()=>select(i)} aria-current={slot===i ? "true" : undefined} aria-label={"Follow "+hex+" in the lab"}>
         <i style={{background:hex}}/>{hex}
       </a>)}
     </div>

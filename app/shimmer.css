@@ -49,6 +49,12 @@
 .sky-palette { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: .5rem; }
 .sky-palette a { display: grid; gap: .65rem; text-align: center; font: 550 1rem var(--mono); }
 .sky-palette i { height: clamp(3.5rem,6vw,6rem); border-radius: 1rem; box-shadow: inset 0 0 0 1px var(--line); transition: transform .2s; }
+.sky-palette a[aria-current] i { position: relative; }
+.sky-palette a[aria-current] i::after {
+  content: ""; position: absolute; inset: 0; margin: auto; width: 1.125rem; height: 1.125rem;
+  border: 3px solid white; border-radius: 50%; box-shadow: 0 1px 5px #0006, inset 0 1px 3px #0003;
+}
+.sky-palette a[aria-current] { font-weight: 750; }
 .sky-palette a:hover i { transform: translateY(-4px); }
 .sky-credit { margin-top: 1.2rem; color: var(--muted); font-size: .8125rem; }
 .place-modal {

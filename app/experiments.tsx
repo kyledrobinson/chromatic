@@ -94,8 +94,9 @@ function Paths({seed, end, setEnd, ...actions}: Props & {end:string; setEnd:(hex
   </>;
 }
 
-function Mixer({seed, end, setEnd, ...actions}: Props & {end:string; setEnd:(hex:string)=>void}) {
-  const [third, setThird] = useState("#25DFBC");
+function Mixer({seed, end, setEnd, third, setThird, ...actions}: Props & {
+  end:string; setEnd:(hex:string)=>void; third:string; setThird:(hex:string)=>void;
+}) {
   const [top, setTop] = useState(36);
   const [balance, setBalance] = useState(50);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -207,9 +208,13 @@ function Gamut({seed,...actions}: Props) {
   </>;
 }
 
-export function Experiments(props: Props) {
+export function Experiments({tones, slot, ...props}: Props & {tones:string[]; slot:number|null}) {
   const [mode, setMode] = useState<typeof modes[number]>(modes[0]);
-  const [end, setEnd] = useState("#FF805F");
+  const [customEnd, setEnd] = useState<string>();
+  const [customThird, setThird] = useState<string>();
+  // Span the light and shadow sides, even when a different swatch leads.
+  const end = customEnd ?? tones[slot===4 || props.seed===tones[4] ? 3 : 4];
+  const third = customThird ?? tones[slot===0 || props.seed===tones[0] ? 1 : 0];
   return <section className="section experiments" id="experiments">
     <div className="experiment-heading">
       <h2>Colour experiments</h2>
@@ -218,9 +223,16 @@ export function Experiments(props: Props) {
           className={mode===name?"active":""} onClick={()=>setMode(name)}>{name}</button>)}
       </div>
     </div>
+    {mode!==modes[2] && <div className="spectrum-note">
+      <span>{customEnd || customThird
+        ? "Custom mix colours stay fixed as the light changes."
+        : mode===modes[0] ? "The gradient runs from your seed to the light end of the spectrum."
+        : "The seed meets the light and shadow ends of the spectrum."}</span>
+      {(customEnd || customThird) && <button onClick={()=>{setEnd(undefined);setThird(undefined);}}>Restore local colours</button>}
+    </div>}
     <div className="experiment-panel">
       <div hidden={mode!==modes[0]}><Paths {...props} end={end} setEnd={setEnd}/></div>
-      <div hidden={mode!==modes[1]}><Mixer {...props} end={end} setEnd={setEnd}/></div>
+      <div hidden={mode!==modes[1]}><Mixer {...props} end={end} setEnd={setEnd} third={third} setThird={setThird}/></div>
       <div hidden={mode!==modes[2]}><Gamut key={props.seed} {...props}/></div>
     </div>
   </section>;
