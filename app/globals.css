@@ -70,8 +70,8 @@ input[type=color] { position: absolute; inset: 0; opacity: 0; width: 100%; heigh
   padding: clamp(3rem,6vw,6rem) var(--edge); background: linear-gradient(var(--canvas), var(--paper));
 }
 .hero-copy, .hero-color, .section > *, .role-board > * { min-width: 0; }
-h1 { font-size: clamp(2.75rem,5.35vw,4.6rem); line-height: 1.03; letter-spacing: -.059em; }
-h1 em { color: var(--blue); font-style: normal; }
+.hero h2 { font-size: clamp(2.75rem,5.35vw,4.6rem); line-height: 1.03; letter-spacing: -.059em; }
+.hero h2 em { color: var(--blue); font-style: normal; }
 .hero-lede { color: var(--muted); font-size: clamp(1.0625rem,1.52vw,1.3rem); letter-spacing: -.015em; max-width: 26em; margin: 1.25rem 0 2rem; }
 .seed-controller { display: flex; gap: 1rem; padding: .625rem; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 1.35rem; box-shadow: var(--shadow); max-width: 30rem; }
 .color-well { flex: none; width: 3.25rem; aspect-ratio: 1; display: grid; place-items: center; background: var(--seed); border-radius: .85rem; box-shadow: inset 0 0 0 1px var(--line); }
@@ -260,7 +260,7 @@ footer small { display: block; font-weight: 500; color: var(--muted); font-size:
 @media (max-width: 50rem) {
   .hero, .dna-grid { grid-template-columns: minmax(0,1fr); }
   .hero { padding-block: 2.25rem; }
-  h1 { font-size: clamp(2.25rem,9vw,3.75rem); }
+  .hero h2 { font-size: clamp(2.25rem,9vw,3.75rem); }
   .hero-lede { margin: 1rem 0 1.35rem; }
   .hero-color { min-height: 20rem; border-radius: 1.5rem; }
   .hero-glyph { font-size: 7.5rem; }

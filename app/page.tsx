@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, useRef, createContext, useContext } from 
 
 import { clamp, normalizeHex, hexToRgb, rgbToHex, srgbToLinear, rgbToOklch, oklchToRgb, rgbToDisplayP3, DEFAULT_SEED, type RGB, type OKLCH } from "./colour";
 import { Experiments } from "./experiments";
+import { Shimmer } from "./shimmer";
 
 type HSL = { h: number; s: number; l: number };
 type CMYK = { c: number; m: number; y: number; k: number };
@@ -649,7 +650,7 @@ export default function Home() {
           </button>
           <nav id="navigation" aria-label="Main navigation" className={menuOpen ? "expanded" : ""}
             onClick={() => setMenuOpen(false)}>
-            <a href="#lab">Lab</a>
+            <a href="#studio">Lab</a>
             <a href="#experiments">Experiments</a>
             <a href="#system">System</a>
             <a href="#harmony">Harmony</a>
@@ -671,13 +672,14 @@ export default function Home() {
           </div>
         </header>
 
-        <section className="hero">
+        <Shimmer seed={data.seed} apply={value=>{setHex(value);setDraft(value);}} copy={copy}/>
+        <section className="hero" id="studio">
           <div className="hero-copy">
-            <h1>
+            <h2>
               From a swatch
               <br />
               <em>to a system.</em>
-            </h1>
+            </h2>
             <p className="hero-lede">
               Pick a colour to build a palette, check contrast and copy the CSS for your interface.
             </p>

@@ -1,0 +1,98 @@
+.shimmer { padding: clamp(1rem,2vw,2rem) var(--edge) 2rem; border-bottom: 1px solid var(--line); }
+.light-stage {
+  --pad: clamp(1.5rem,4vw,3.75rem);
+  isolation: isolate; position: relative; overflow: hidden; border-radius: 2rem; color: white;
+  padding: 1.65rem var(--pad) 2rem; min-height: clamp(32rem,62svh,43rem);
+  display: flex; flex-direction: column; justify-content: space-between; gap: 2.75rem;
+  background: linear-gradient(120deg,#0a1235,var(--seed),#efada7);
+}
+.light-art, .light-stage::before { position: absolute; inset: 0; z-index: -2; }
+.light-art canvas { width: 100%; height: 100%; }
+.light-stage::before {
+  content: ""; z-index: -1;
+  background: linear-gradient(90deg,#06091bd9, #06091b73 35%,transparent 63%), linear-gradient(0deg,#07092040,transparent 22%);
+}
+.light-bar, .light-actions, .light-stamp, .place-trigger, .story-caption, .story-caption button, .place-modal > div {
+  display: flex; align-items: center; gap: .7rem;
+}
+.light-bar,.story-caption,.place-modal > div { justify-content: space-between; }
+.light-stamp { font-size: .95rem; font-weight: 550; letter-spacing: -.015em; font-variant-numeric: tabular-nums; }
+.light-stamp span:nth-child(2) { opacity: .55; }
+.sunburst {
+  width: 1.55rem; height: 1.55rem; border-radius: 50%;
+  background: repeating-conic-gradient(white 0deg 6deg, transparent 7deg 18deg);
+  mask: radial-gradient(circle, transparent 20%,black 22%);
+}
+.light-actions button:not(dialog button), .finish-list {
+  border: 1px solid #ffffff42; background: #080b208f; backdrop-filter: blur(20px) saturate(140%); border-radius: 2rem;
+}
+.place-trigger { padding: 0 1rem; height: 2.65rem; gap: .45rem; }
+.pause-light { width: 2.65rem; height: 2.65rem; display: grid; place-items: center; }
+.light-actions button:not(dialog button):hover { background: #080b20bd; }
+.light-copy { text-shadow: 0 2px 22px #0d163244; }
+.light-copy h1 { font-size: clamp(4.8rem,8.2vw,7.6rem); line-height: .87; font-weight: 540; letter-spacing: -.076em; }
+.light-copy em { font-family: Georgia, "Times New Roman", serif; font-weight: 400; letter-spacing: -.065em; }
+.light-copy p { font-size: clamp(1rem,1.5vw,1.1875rem); margin-top: 1.45rem; max-width: min(42%,22em); line-height: 1.43; }
+.light-data { font-size: .875rem; font-weight: 500; margin-top: .9rem; text-wrap: balance; }
+.light-data span { display: inline-block; }
+.light-data button,.sky-credit a { text-decoration: underline; text-underline-offset: .18em; }
+.finish-list { align-self: flex-start; display: flex; flex-wrap: wrap; padding: .27rem; }
+.finish-list button { border-radius: 2rem; padding: .55rem clamp(.65rem,1.3vw,1.15rem); }
+.finish-list button:hover { background: #ffffff24; }
+.finish-list button[aria-pressed=true] { background: white; color: #161928; }
+.light-stage :focus-visible { outline-color: white; }
+.story-caption { margin: 1.65rem 0 1.1rem; }
+.story-caption h2 { font-size: 1.35rem; letter-spacing: -.035em; }
+.story-caption p { color: var(--muted); margin-top: .25rem; }
+.story-caption button { padding: .7rem 1rem; border-radius: 2rem; background: var(--paper); border: 1px solid var(--line); white-space: nowrap; }
+.story-caption button:hover { background: var(--control); }
+.sky-palette { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: .5rem; }
+.sky-palette a { display: grid; gap: .65rem; text-align: center; font: 550 1rem var(--mono); }
+.sky-palette i { height: clamp(3.5rem,6vw,6rem); border-radius: 1rem; box-shadow: inset 0 0 0 1px var(--line); transition: transform .2s; }
+.sky-palette a:hover i { transform: translateY(-4px); }
+.sky-credit { margin-top: 1.2rem; color: var(--muted); font-size: .8125rem; }
+.place-modal {
+  margin: auto; color: var(--ink); background: var(--surface); padding: 1.6rem;
+  width: min(92vw,27rem); border-radius: 1.7rem; box-shadow: var(--shadow);
+}
+.place-modal::backdrop { background: #050a218c; backdrop-filter: blur(9px); }
+.place-modal h2 { font-size: 1.9rem; }
+.place-modal p { margin: .95rem 0; color: var(--muted); }
+.place-modal .privacy { font-size: .875rem; }
+.place-modal p:empty { display: none; }
+.place-modal button { border-radius: 2rem; padding: .72rem; background: var(--paper); }
+.place-modal > div button { font-size: 1.5rem; line-height: 1; padding: 0; height: 2.4rem; width: 2.4rem; }
+.place-modal button:hover,.place-modal button[aria-pressed=true] { background: var(--tint); color: var(--blue); }
+.place-modal .nearby { background: var(--ink); color: var(--canvas); width: 100%; }
+.place-modal .clock-only { width: 100%; margin-top: .7rem; background: none; color: var(--blue); }
+.place-modal section { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; margin-top: .8rem; }
+.place-modal :focus-visible { outline-color: var(--blue); }
+@media (max-width: 56rem) {
+  .finish-list { border-radius: 1.6rem; justify-content: center; }
+  .light-copy p { max-width: min(70%,21rem); }
+  .light-stage::before { background: linear-gradient(90deg,#06091bdf, #06091b55 55%,transparent); }
+}
+@media (max-width: 41rem) {
+  .light-stage { --pad: 1.1rem; border-radius: 1.55rem; padding-block: 1.1rem; gap: 1.5rem; min-height: 34rem; }
+  .light-bar { align-items: flex-start; flex-wrap: wrap; }
+  .light-stamp { font-size: .875rem; }
+  .light-actions { gap: .35rem; flex: 1; justify-content: flex-end; }
+  .place-trigger { padding: 0 .7rem; }
+  .light-copy { padding-top: 3.75rem; }
+  .light-copy h1 { font-size: clamp(3.5rem,15vw,5.2rem); }
+  .light-copy p { max-width: 19rem; margin-top: 1rem; }
+  .light-stage::before { background: linear-gradient(15deg,#07091cea 15%,#06091b88 58%,transparent 82%); }
+  .finish-list button { padding: .55rem .6rem; }
+  .story-caption { flex-wrap: wrap; }
+  .story-caption h2 { font-size: 1.25rem; }
+  .sky-palette { gap: .22rem; }
+  .sky-palette i { border-radius: .65rem; }
+  .sky-palette a { font-size: clamp(.75rem,3.65vw,.95rem); }
+}
+@media (max-width: 31rem) {
+  .light-stamp { width: 100%; }
+  .light-actions { justify-content: space-between; }
+}
+@media (max-width: 21rem) {
+  .sky-palette { grid-template-columns: repeat(3,minmax(0,1fr)); row-gap: .85rem; }
+}
