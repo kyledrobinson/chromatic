@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { compose, fresh, weatherURL, type Weather, type Point } from "./light";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { compose, QUARTER, STEPS, readHistory, weatherAt, weatherURL, type Weather, type Point } from "./light";
 import { DEFAULT_SEED } from "./colour";
 import { finishes, mountArt } from "./reflection";
 
@@ -18,17 +18,18 @@ const cities: Place[] = [
 ];
 
 function useSky(place?: Place) {
-  const [time,setTime]=useState(0);
+  const [now,setNow]=useState(0);
+  const [selected,setSelected]=useState<number | null>(null);
   const [attempt,retry]=useState(0);
-  const [reading,setReading]=useState<{place:Place; weather?:Weather}>();
+  const [reading,setReading]=useState<{place:Place; samples?:Map<number,Weather>; zone?:string}>();
   useEffect(()=>{
-    const update=()=>setTime(Date.now());
+    const update=()=>setNow(Date.now());
     update();
     const id=setInterval(update,15000);
     document.addEventListener("visibilitychange",update);
     return ()=>{clearInterval(id);document.removeEventListener("visibilitychange",update);};
   },[]);
-  const interval=Math.floor(time/900000);
+  const interval=Math.floor(now/QUARTER);
   useEffect(()=>{
     if(!place) {
       setReading(undefined);
@@ -42,18 +43,29 @@ function useSky(place?: Place) {
       try {
         const result=await fetch(weatherURL(target),{signal:controller.signal,referrerPolicy:"no-referrer"});
         if(!result.ok) throw Error();
-        const {current}=await result.json();
-        if(!fresh(current,Date.now())) throw Error();
-        if(active) setReading({place:target,weather:current});
+        const {minutely_15,timezone}=await result.json();
+        const samples=readHistory(minutely_15);
+        const zone=new Intl.DateTimeFormat("en",{timeZone:timezone}).resolvedOptions().timeZone;
+        if(active) setReading({place:target,samples,zone});
       } catch {
-        if(active) setReading({place:target});
+        // Keep usable earlier intervals if a background refresh fails.
+        if(active) setReading(previous=>previous?.place===target ? previous : {place:target});
       } finally {clearTimeout(timeout);}
     }
     load(place);
     return ()=>{active=false;controller.abort();clearTimeout(timeout);};
   },[place,attempt,interval]);
-  const weather=reading?.place===place && fresh(reading?.weather,time) ? reading.weather : undefined;
-  return { time, weather, pending: !!place && reading?.place!==place,
+  const local=reading?.place===place ? reading : undefined;
+  const zone=place?.zone ?? local?.zone;
+  const samples=local?.samples;
+  const start=now-STEPS*QUARTER;
+  const time=selected===null ? now : Math.max(start,selected);
+  const step=selected===null ? STEPS : Math.max(0,Math.round((time-start)/QUARTER));
+  const weather=weatherAt(samples,time);
+  function seek(index:number) {
+    setSelected(index===STEPS ? null : start+index*QUARTER);
+  }
+  return { time, now, step, seek, zone, samples, weather, pending: !!place && !local,
     refresh(){setReading(undefined);retry(n=>n+1);} };
 }
 
@@ -109,9 +121,11 @@ export function useShimmer() {
   const live=fixed===null;
   const slot=live ? chosen : null;
   const seed=fixed ?? (sky.time ? scene.tones[chosen] : pigment);
-  const clock=(ms:number)=>new Date(ms).toLocaleTimeString("en-GB",{timeZone:place?.zone,hour:"2-digit",minute:"2-digit"});
+  const clock=(ms:number)=>new Date(ms).toLocaleTimeString("en-GB",{timeZone:sky.zone,hour:"2-digit",minute:"2-digit"});
   const source=place?.name ?? "Local time";
-  const stamp=sky.time ? source+" · "+clock(sky.time) : source;
+  const day=sky.time ? new Date(sky.time).toLocaleDateString("en-GB",{timeZone:sky.zone,day:"numeric",month:"short"}) : "";
+  const replay=sky.step!==STEPS;
+  const stamp=sky.time ? [source,replay && day,clock(sky.time)].filter(Boolean).join(" · ") : source;
   function pin(hex:string) {
     if(hex!==seed) setPigment(hex);
     setFixed(hex);
@@ -120,10 +134,53 @@ export function useShimmer() {
     setChosen(index);
     setFixed(null);
   }
-  return {...sky,place,change,scene,slot,follow,live,seed,clock,stamp,pin};
+  return {...sky,day,replay,pigment,place,change,scene,slot,follow,live,seed,clock,stamp,pin};
 }
 
 type Props = {light:ReturnType<typeof useShimmer>; select:(index:number)=>void; copy:(text:string,label:string)=>void};
+
+function Timeline({light}:{light:Props["light"]}) {
+  const {now,step,time,seek,clock,place,pigment,samples,weather,scene,day,zone,replay,pending}=light;
+  // Compute the ribbon once per minute or new forecast, not on every pointer event.
+  const minute=Math.floor(now/60000)*60000;
+  const ribbon=useMemo(()=>{
+    if(!minute) return null;
+    return Array.from({length:STEPS+1},(_,i)=>{
+      const instant=minute-(STEPS-i)*QUARTER;
+      const {tones}=compose(new Date(instant),pigment,place,weatherAt(samples,instant));
+      return <i key={i} style={{background:"linear-gradient(to top,"+tones.join(",")+")"}}/>;
+    });
+  },[minute,place,pigment,samples]);
+  const local=time ? day+" · "+clock(time) : "– –";
+  const description=!place ? "Clock only" : pending ? "Loading weather…" :
+    weather ? scene.label+" · "+Math.round(weather.temperature_2m)+"°C" : "Sunlight only";
+  const fullTime=time ? new Date(time).toLocaleString("en-CA",{
+    timeZone:zone,weekday:"long",hour:"2-digit",minute:"2-digit",timeZoneName:"short"
+  }) : "";
+  return <section className="daylight" aria-label="Colour timeline">
+    <div className="daylight-bar">
+      <h2>Last 24 hours</h2>
+      <div className="daylight-readout">
+        <span>{local}</span>
+        <span>{description}</span>
+      </div>
+      <button onClick={()=>seek(STEPS)} disabled={!replay}>{replay ? "Back to now" : "Live"}</button>
+    </div>
+    <div className="daylight-track">
+      <div className="daylight-ribbon" aria-hidden="true">{ribbon}</div>
+      <span className="daylight-marker" style={{left:step/STEPS*100+"%"}} aria-hidden="true"/>
+      <input type="range" min={0} max={STEPS} step={1} value={step} disabled={!time}
+        aria-label="Scrub through the last 24 hours" aria-describedby="timeline-help"
+        aria-valuetext={fullTime+", "+description+(replay ? "" : ", live")}
+        onChange={event=>seek(event.target.valueAsNumber)}/>
+    </div>
+    <div className="daylight-ticks" aria-hidden="true">
+      {[24,21,18,15,12,9,6,3,0].map(hours=>
+        <span key={hours}>{!hours ? "Now" : hours===24 ? "24h ago" : now ? clock(now-hours*3600000) : "– –"}</span>)}
+    </div>
+    <p id="timeline-help">Drag to explore in 15-minute steps.{!place && " Add local weather to include conditions near you."}{light.slot===null && " Your seed is locked."}</p>
+  </section>;
+}
 
 export function Shimmer({light,select,copy}:Props) {
   const {place,change,time,weather,pending,refresh,scene,clock,seed,slot}=light;
@@ -147,11 +204,11 @@ export function Shimmer({light,select,copy}:Props) {
     else art.current.update(settings);
   },[palette,mode,paused,speed,cloud,time]);
   useEffect(()=>()=>{art.current?.destroy();art.current=undefined;},[]);
-  const zone=place?.zone;
+  const zone=light.zone;
   const details=weather ? [scene.label, Math.round(weather.temperature_2m)+"°C",
     weather.cloud_cover+"% cloud",Math.round(weather.wind_speed_10m)+" km/h wind"].join("  ·  ") : "";
   const sun=place ? "Sun "+Math.round(scene.height)+"°" : "";
-  const report=weather ? "Weather at "+clock(weather.time*1000) : "";
+  const report=weather ? "Modelled weather at "+clock(weather.time*1000) : "";
   function share(){
     const date=new Date(time).toLocaleString("en-CA",{dateStyle:"medium",timeStyle:"long",timeZone:zone});
     copy(["Chromatic · Shimmer / "+finishes[mode],(place?.name ?? "Local time")+" · "+date,
@@ -164,7 +221,7 @@ export function Shimmer({light,select,copy}:Props) {
       <div className="light-bar">
         <div className="light-stamp">
           <span className="sunburst" aria-hidden="true"/>
-          Shimmer <span>/</span> {time ? clock(time) : "– –"} {!place && "local"}
+          Shimmer <span>/</span> {light.replay && light.day+" "}{time ? clock(time) : "– –"} {!place && "local"}
         </div>
         <div className="light-actions">
           <Location place={place} change={change}/>
@@ -186,6 +243,7 @@ export function Shimmer({light,select,copy}:Props) {
         {finishes.map((label,i)=><button key={label} aria-pressed={mode===i} onClick={()=>setMode(i)}>{label}</button>)}
       </div>
     </div>
+    <Timeline light={light}/>
     <div className="story-caption">
       <div><h2>Colours of this moment</h2><p>{slot===null ? "Choose a swatch to reconnect the lab to local light." : "The selected swatch sets the whole system. Pick another to follow it."}</p></div>
       <button onClick={share} disabled={!time || pending}>

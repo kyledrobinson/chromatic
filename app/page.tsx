@@ -760,7 +760,7 @@ export default function Home() {
           </div>
           <div className="hero-color" style={{ color: data.ink }}>
             <div className="hero-color-top">
-              <span>Live preview</span>
+              <span>{light.replay ? light.day+" · "+light.clock(light.time) : "Live preview"}</span>
               <span>{data.name}{data.oklch.c > 0 && ` · ${Math.round(data.hsl.h)}°`}</span>
             </div>
             <div className="hero-glyph" aria-hidden="true">Aa</div>

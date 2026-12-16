@@ -6,15 +6,35 @@ export type Weather = { time: number; temperature_2m: number; weather_code: numb
 export function weatherURL({lat, lon}: Point) {
   const params = new URLSearchParams({
     latitude: lat.toFixed(1), longitude: lon.toFixed(1),
-    current: "temperature_2m,weather_code,cloud_cover,wind_speed_10m",
-    timeformat: "unixtime", forecast_days: "1"
+    minutely_15: "temperature_2m,weather_code,cloud_cover,wind_speed_10m",
+    past_minutely_15: String(STEPS), forecast_minutely_15: "1",
+    timeformat: "unixtime", timezone: "auto"
   });
   return "https://api.open-meteo.com/v1/forecast?" + params;
 }
 
-export function fresh(w: Weather | undefined, now: number): w is Weather {
-  return !!w && [w.time, w.temperature_2m, w.weather_code, w.cloud_cover, w.wind_speed_10m].every(Number.isFinite)
-    && w.time * 1000 <= now + 60000 && now - w.time * 1000 < 3600000;
+export const QUARTER = 15 * 60 * 1000;
+export const STEPS = 24 * 4;
+
+type Series = Record<keyof Weather, (number | null)[]>;
+
+// Index UTC intervals independently so incomplete samples never borrow another hour's weather.
+export function readHistory(series: Series) {
+  const samples = new Map<number, Weather>();
+  series.time.forEach((time,i)=>{
+    const temperature_2m = series.temperature_2m[i];
+    const weather_code = series.weather_code[i];
+    const cloud_cover = series.cloud_cover[i];
+    const wind_speed_10m = series.wind_speed_10m[i];
+    if(time == null || temperature_2m == null || weather_code == null || cloud_cover == null || wind_speed_10m == null) return;
+    if(![time, temperature_2m, weather_code, cloud_cover, wind_speed_10m].every(Number.isFinite)) return;
+    samples.set(time * 1000, {time, temperature_2m, weather_code, cloud_cover, wind_speed_10m});
+  });
+  return samples;
+}
+
+export function weatherAt(samples: Map<number,Weather> | undefined, time: number) {
+  return samples?.get(Math.floor(time/QUARTER)*QUARTER);
 }
 
 // NOAA fractional-year approximation. UTC and east-positive longitude avoid DST offsets.
