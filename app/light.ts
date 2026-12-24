@@ -1,13 +1,16 @@
+import { observationAt, type Observation } from "./observation";
 import { sample, clamp } from "./colour";
 
 export type Point = { lat: number; lon: number };
-export type Weather = { time: number; temperature_2m: number; weather_code: number; cloud_cover: number; wind_speed_10m: number };
+export type Weather = { time: number; temperature_2m: number; weather_code: number; cloud_cover: number; wind_speed_10m: number; wind_direction_10m?: number; precipitation?: number; visibility?: number };
 
 export function weatherURL({lat, lon}: Point) {
   const params = new URLSearchParams({
     latitude: lat.toFixed(1), longitude: lon.toFixed(1),
-    minutely_15: "temperature_2m,weather_code,cloud_cover,wind_speed_10m",
-    past_minutely_15: String(STEPS), forecast_minutely_15: "1",
+    minutely_15: "temperature_2m,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,precipitation,visibility",
+    // Automatic zones with fractional offsets can shift the response window
+    // (Mumbai ends 30 minutes early). Pad both ends; only use exact UTC slots.
+    past_minutely_15: String(STEPS+4), forecast_minutely_15: "5",
     timeformat: "unixtime", timezone: "auto"
   });
   return "https://api.open-meteo.com/v1/forecast?" + params;
@@ -16,7 +19,7 @@ export function weatherURL({lat, lon}: Point) {
 export const QUARTER = 15 * 60 * 1000;
 export const STEPS = 24 * 4;
 
-type Series = Record<keyof Weather, (number | null)[]>;
+type Series = { [Key in keyof Weather]: (number | null)[] };
 
 // Index UTC intervals independently so incomplete samples never borrow another hour's weather.
 export function readHistory(series: Series) {
@@ -28,7 +31,11 @@ export function readHistory(series: Series) {
     const wind_speed_10m = series.wind_speed_10m[i];
     if(time == null || temperature_2m == null || weather_code == null || cloud_cover == null || wind_speed_10m == null) return;
     if(![time, temperature_2m, weather_code, cloud_cover, wind_speed_10m].every(Number.isFinite)) return;
-    samples.set(time * 1000, {time, temperature_2m, weather_code, cloud_cover, wind_speed_10m});
+    // Missing detail should not discard an otherwise usable weather interval.
+    const detail=(value?:number|null)=>value!=null && Number.isFinite(value) ? value : undefined;
+    samples.set(time * 1000, {time, temperature_2m, weather_code, cloud_cover, wind_speed_10m,
+      wind_direction_10m:detail(series.wind_direction_10m?.[i]),
+      precipitation:detail(series.precipitation?.[i]), visibility:detail(series.visibility?.[i])});
   });
   return samples;
 }
@@ -49,7 +56,11 @@ export function sun(now: Date, {lat,lon}: Point) {
     - .002697*cos(3*f) + .00148*sin(3*f);
   const hours = (now.getUTCHours() + (now.getUTCMinutes() + eq + 4*lon) / 60 + 24) % 24;
   const height = asin(sin(lat*rad)*sin(dec) + cos(lat*rad)*cos(dec)*cos((hours-12)*15*rad)) / rad;
-  return { hours, height };
+  const angle=(hours-12)*15*rad;
+  // Horizontal solar vector, bearing clockwise from true north.
+  const east=-cos(dec)*sin(angle);
+  const north=sin(dec)*cos(lat*rad)-cos(dec)*cos(angle)*sin(lat*rad);
+  return { hours, height, azimuth:(Math.atan2(east,north)/rad+360)%360 };
 }
 
 const night = {
@@ -99,8 +110,9 @@ function condition(code: number) {
   return [code ? "Mostly clear" : "Clear", "In the clear air, each edge cuts like glass.", "#569EFF"];
 }
 
-export function compose(now: Date, seed: string, point?: Point, weather?: Weather) {
-  const {hours, height} = point ? sun(now,point) : {
+export function compose(now: Date, seed: string, point?: Point, weather?: Weather, observations?:Observation[]) {
+  const {hours, height, azimuth} = point ? sun(now,point) : {
+    azimuth: 0,
     hours: now.getHours() + now.getMinutes()/60,
     height: -42 * Math.cos((now.getHours() + now.getMinutes()/60) * Math.PI/12)
   };
@@ -111,16 +123,20 @@ export function compose(now: Date, seed: string, point?: Point, weather?: Weathe
   const cloud = (weather?.cloud_cover ?? 0) / 100;
   const warmth = weather ? clamp((weather.temperature_2m - 12) / 35, -.6, .6) : 0;
   const mix = (a:string,b:string,t:number) => sample(a,b,"oklab",t);
+  const observation=observationAt(observations,+now);
   const tones = scene.tones.map((base,i) => {
     const light = mix(base, hours < 12 ? "#BCEBFF" : "#FFBF96", .12*clamp((height+12)/70));
     const atmosphere = weather ? mix(light, tint, (.08 + cloud*.32) * (i === 0 ? .35 : 1)) : light;
     const reflected = mix(atmosphere, seed, [.15,.5,.36,.06,0][i]);
-    return mix(reflected, warmth < 0 ? "#AAF1FF" : "#FFD271", Math.abs(warmth) * (i/4));
+    const model=mix(reflected, warmth < 0 ? "#AAF1FF" : "#FFD271", Math.abs(warmth) * (i/4));
+    // Keep the middle swatch (default seed) a real pixel. Preserve contrast
+    // in the darkest and lightest stops for the illustrated surfaces.
+    return observation ? mix(model,observation.colours[i],[.48,.76,1,.76,.48][i]) : model;
   });
   return {
     title: scene.title,
     story: weather ? scene.story.split(". ")[0]+". "+words : scene.story,
-    label, tones, height, cloud,
+    observation, label, tones, height, hours, azimuth, cloud,
     speed: weather ? .4 + clamp(weather.wind_speed_10m / 42)*1.6 : .85
   };
 }

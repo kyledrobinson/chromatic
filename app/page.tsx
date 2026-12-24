@@ -4,12 +4,14 @@ import { useEffect, useMemo, useState, useRef, createContext, useContext } from 
 
 import { sample, chromaLimit, clamp, normalizeHex, hexToRgb, rgbToHex, srgbToLinear, rgbToOklch, oklchToRgb, rgbToDisplayP3, type RGB, type OKLCH } from "./colour";
 import { Experiments } from "./experiments";
+import { credit as cameraCredit } from "./observation";
 import { Shimmer, useShimmer } from "./shimmer";
+import { InterfacePreview } from "./interface-preview";
+import { Perspectives } from "./perspectives";
 
 type HSL = { h: number; s: number; l: number };
 type CMYK = { c: number; m: number; y: number; k: number };
 type Harmony = "analogous" | "complementary" | "triadic" | "split";
-type Context = "interface" | "editorial" | "packaging" | "data";
 type ContrastLevel = "text" | "large";
 
 const ARCHIVE_SEEDS = [
@@ -108,7 +110,6 @@ const INSPIRATION_SOURCES: Array<{
   note: string;
   href: string;
   accent: string;
-  featured?: boolean;
 }> = [
   {
     category: "Experiments",
@@ -179,7 +180,6 @@ const INSPIRATION_SOURCES: Array<{
     note: "Mesh, grainy and animated gradients with SVG, PNG and MP4 export.",
     href: "https://feralui.dev/gradients",
     accent: "#FF5C8A",
-    featured: true,
   },
   {
     category: "Utility",
@@ -511,8 +511,8 @@ export default function Home() {
   }
   const [shadow, low, middle, high, highlight] = scene.tones;
   const spectrum = scene.tones.join(" ");
+  const cameraNote=scene.observation ? "\n  /* "+new Date(scene.observation.published).toISOString()+" · "+cameraCredit+" */" : "";
   const [harmony, setHarmony] = useState<Harmony>("split");
-  const [context, setContext] = useState<Context>("interface");
   const [showResearch, setShowResearch] = useState(false);
   const [showContrastOptions, setShowContrastOptions] = useState(false);
   const [contrastLevel, setContrastLevel] = useState<ContrastLevel>("text");
@@ -578,7 +578,7 @@ export default function Home() {
       accentAlt: harmonyColors[harmony==="analogous" ? 3 : 2],
     };
     const css = `:root {
-  /* Shimmer spectrum: ${spectrum} */
+  /* Shimmer spectrum: ${spectrum} */${cameraNote}
   /* sRGB fallbacks */
   --colour-canvas: ${tokens.canvas};
   --colour-surface: ${tokens.surface};
@@ -626,7 +626,7 @@ export default function Home() {
       tokens,
       css,
     };
-  }, [hex, harmony, contrastLevel, shadow, low, high, highlight, spectrum]);
+  }, [hex, harmony, contrastLevel, shadow, low, high, highlight, spectrum, cameraNote]);
 
   const commitDraft = () => {
     if (draft === null) return;
@@ -674,6 +674,7 @@ export default function Home() {
             <a href="#experiments">Experiments</a>
             <a href="#system">System</a>
             <a href="#harmony">Harmony</a>
+            <a href="#perspectives">Perspectives</a>
             <a href="#contrast">Contrast</a>
             <a href="#export">CSS</a>
             <a href="#research">Research</a>
@@ -736,7 +737,7 @@ export default function Home() {
               <CopyButton value={data.seed} />
             </div>
             <div className="seed-source">
-              <span>{live ? "Following local light" : "Fixed seed"}</span>
+              <span>{live ? (scene.observation ? "Following Toronto camera" : "Following local light") : "Fixed seed"}</span>
               <button onClick={()=>live ? pin(data.seed) : follow()}>{live ? "Lock seed" : "Follow local light"}</button>
             </div>
             <div className="archive-strip" aria-label="Archive colour seeds">
@@ -863,64 +864,20 @@ export default function Home() {
           </div>
         </section>
 
-        <section className="section roles-section">
+        <section className="section roles-section" id="interface">
           <div className="section-heading">
             <div>
               <h2>Interface colours</h2>
             </div>
             <p>
-              The spectrum tints the dashboard surfaces. The bars show each local colour’s lightness. Copy any CSS variable.
+              Try your palette on buttons, cards and text. Select a bar to recolour the interface, or download the CSS with New report.
             </p>
           </div>
 
           <div className="role-board">
-            <div className="role-preview" style={{ backgroundColor: data.tokens.canvas }}>
-              <div className="preview-nav" style={{ color: data.tokens.text }}>
-                <strong>Northstar</strong>
-                <span>Overview</span>
-                <span>Signals</span>
-                <span className="example-action" style={{ backgroundColor: data.tokens.primary, color: data.tokens.onPrimary }}>
-                  New report
-                </span>
-              </div>
-              <div className="preview-layout">
-                <aside style={{ backgroundColor: data.tokens.subtle, color: data.tokens.textMuted }}>
-                  <span className="selected" style={{ backgroundColor: data.tokens.primary, color: data.tokens.onPrimary }}>
-                    Dashboard
-                  </span>
-                  <span>Activity</span>
-                  <span>Collections</span>
-                  <span>Settings</span>
-                </aside>
-                <div className="preview-content" style={{ color: data.tokens.text }}>
-                  <p>{stamp}{light.weather && " · "+scene.label}</p>
-                  <h3>{light.time ? scene.title.join(" ") : "Your light."}</h3>
-                  <div className="preview-cards">
-                    <article style={{ backgroundColor: data.tokens.surface, borderColor: data.tokens.border }}>
-                      <span>{light.weather ? "Temperature" : "Lightness"}</span>
-                      <strong>{light.weather ? Math.round(light.weather.temperature_2m)+"°C" : Math.round(data.oklch.l*100)+"%"}</strong>
-                      <i style={{ backgroundColor: data.tokens.primary }} />
-                    </article>
-                    <article style={{ backgroundColor: data.tokens.surface, borderColor: data.tokens.border }}>
-                      <span>{light.weather ? "Cloud cover" : "Saturation"}</span>
-                      <strong>{light.weather ? light.weather.cloud_cover : Math.round(data.hsl.s)}%</strong>
-                      <i style={{ backgroundColor: data.tokens.accent }} />
-                    </article>
-                  </div>
-                  <div className="mini-chart" role="img" aria-label="Lightness of the five local colours">
-                    {scene.tones.map((tone, index) => (
-                      <i
-                        key={index}
-                        style={{
-                          height: `${(rgbToOklch(hexToRgb(tone)).l * 100).toFixed(2)}%`,
-                          backgroundColor: tone,
-                        }}
-                      />
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
+            <InterfacePreview light={light} tokens={data.tokens} css={data.css}
+              ratio={(a,b)=>contrast(hexToRgb(a),hexToRgb(b))}
+              follow={follow} pin={pin} copy={copy} notify={notify}/>
             <div className="token-list">
               {[
                 ["canvas", data.tokens.canvas],
@@ -981,91 +938,7 @@ export default function Home() {
           </div>
         </section>
 
-        <section className="section context-section">
-          <div className="section-heading">
-            <div>
-              <h2>In context</h2>
-            </div>
-            <p>
-              Compare the same palette across four applications, from a digital interface to printed packaging.
-            </p>
-          </div>
-          <div className="context-tabs" role="group" aria-label="Preview context">
-            {(["interface", "editorial", "packaging", "data"] as Context[]).map((item) => (
-              <button
-                aria-pressed={context === item}
-                className={context === item ? "active" : ""}
-                key={item}
-                type="button"
-                onClick={() => setContext(item)}
-              >
-                {item}
-              </button>
-            ))}
-          </div>
-          <div className={`context-canvas context-${context}`} style={{ backgroundColor: data.tokens.canvas }}>
-            {context === "interface" ? (
-              <div className="context-interface" style={{ color: data.tokens.text }}>
-                <span className="context-kicker">ACCOUNT / 04</span>
-                <h3>Make the next<br />decision visible.</h3>
-                <span className="example-action" style={{ backgroundColor: data.tokens.primary, color: data.tokens.onPrimary }}>
-                  Begin review
-                </span>
-                <div className="context-panel" style={{ backgroundColor: data.tokens.surface, borderColor: data.tokens.border }}>
-                  <span>Readiness score</span>
-                  <strong>8.6</strong>
-                  <i style={{ backgroundColor: data.tokens.accent }} />
-                </div>
-              </div>
-            ) : null}
-            {context === "editorial" ? (
-              <div className="context-editorial" style={{ color: data.tokens.text }}>
-                <span>FIELD NOTES / ISSUE 07</span>
-                <h3>The intelligence<br />of colour.</h3>
-                <p>
-                  Meaning happens between the measured value, the material,
-                  the surrounding light, and the person looking.
-                </p>
-                <i style={{ backgroundColor: data.tokens.primary }} />
-              </div>
-            ) : null}
-            {context === "packaging" ? (
-              <div className="context-packaging">
-                <div className="package-card" style={{ backgroundColor: data.tokens.primary, color: data.tokens.onPrimary }}>
-                  <small>KDR / STUDY 04</small>
-                  <strong>{data.name}</strong>
-                  <span>Chromatic field notes<br />Volume one</span>
-                  <b>◌</b>
-                </div>
-                <div className="package-card offset" style={{ backgroundColor: data.tokens.accent, color: bestInk(hexToRgb(data.tokens.accent)) }}>
-                  <small>COLOUR / CONTEXT</small>
-                  <strong>{data.oklch.c ? `${Math.round(data.hsl.h)}°` : data.seed}</strong>
-                  <span>Designed in Toronto<br />2026</span>
-                  <b>+</b>
-                </div>
-              </div>
-            ) : null}
-            {context === "data" ? (
-              <div className="context-data" style={{ color: data.tokens.text }}>
-                <div>
-                  <span>SIGNAL QUALITY</span>
-                  <strong>84.7</strong>
-                  <small>+12.4% period over period</small>
-                </div>
-                <div className="data-bars">
-                  {data.harmonyColors.concat(data.scale.slice(3, 8).map((tone) => tone.hex)).map((colour, index) => (
-                    <i key={`${colour}-${index}`} style={{ height: `${25 + ((index * 17) % 68)}%`, background: colour }} />
-                  ))}
-                </div>
-                <p>
-                  <i style={{ backgroundColor: data.tokens.primary }} /> Direct
-                  <i style={{ backgroundColor: data.tokens.accent }} /> Organic
-                  <i style={{ backgroundColor: data.tokens.accentAlt }} /> Referral
-                </p>
-              </div>
-            ) : null}
-          </div>
-        </section>
+        <Perspectives light={light} copy={copy}/>
 
         <section className="section access-section" id="contrast">
           <div className="access-heading">
@@ -1220,7 +1093,7 @@ export default function Home() {
           <div className="source-grid">
             {INSPIRATION_SOURCES.map((source) => (
               <a
-                className={`source-card ${source.featured ? "featured" : ""}`}
+                className="source-card"
                 href={source.href}
                 key={source.name}
                 rel="noreferrer"

@@ -1,27 +1,43 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { compose, QUARTER, STEPS, readHistory, weatherAt, weatherURL, type Weather, type Point } from "./light";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { compose, QUARTER, STEPS, readHistory, weatherAt, weatherURL, type Weather } from "./light";
 import { DEFAULT_SEED } from "./colour";
 import { finishes, mountArt } from "./reflection";
 
-type Place = {name:string; zone?:string} & Point;
-const cities: Place[] = [
-  {name:"Toronto",lat:43.7,lon:-79.4,zone:"America/Toronto"},
-  {name:"Vancouver",lat:49.3,lon:-123.1,zone:"America/Vancouver"},
-  {name:"Montréal",lat:45.5,lon:-73.6,zone:"America/Toronto"},
-  {name:"London",lat:51.5,lon:-.1,zone:"Europe/London"},
-  {name:"Lagos",lat:6.5,lon:3.4,zone:"Africa/Lagos"},
-  {name:"Tokyo",lat:35.7,lon:139.7,zone:"Asia/Tokyo"},
-  {name:"Mumbai",lat:19.1,lon:72.9,zone:"Asia/Kolkata"},
-  {name:"Sydney",lat:-33.9,lon:151.2,zone:"Australia/Sydney"}
-];
+import { cities, nearbyCity, type Place } from "./cities";
+import { attribution, cameraUrl, credit, licenceUrl, publication, type Observation } from "./observation";
+
+function useCamera(place:Place|undefined,now:number) {
+  const enabled=nearbyCity(place)?.name==="Toronto";
+  const [history,setHistory]=useState<Observation[]>();
+  const interval=Math.floor(now/180000);
+  useEffect(()=>{
+    if(!enabled || !interval) return;
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),13000);
+    let active=true;
+    fetch("/toronto.php",{signal:controller.signal,cache:"no-store"})
+      .then(async response=>{
+        if(!response.ok) throw Error();
+        const {observations}=await response.json() as {observations:Observation[]};
+        if(active && Array.isArray(observations)) setHistory(observations);
+      })
+      .catch(()=>{if(active) setHistory(rows=>rows ?? []);})
+      .finally(()=>clearTimeout(timer));
+    return ()=>{active=false;controller.abort();clearTimeout(timer);};
+  },[interval,enabled]);
+  return enabled ? history : undefined;
+}
+
+export function CameraCredit() {
+  return <>City of Toronto · <a href={cameraUrl} target="_blank" rel="noreferrer">Camera 9207</a>. <a href={licenceUrl} target="_blank" rel="noreferrer">{attribution}</a></>;
+}
 
 function useSky(place?: Place) {
   const [now,setNow]=useState(0);
-  const [selected,setSelected]=useState<number | null>(null);
-  const [attempt,retry]=useState(0);
-  const [reading,setReading]=useState<{place:Place; samples?:Map<number,Weather>; zone?:string}>();
+  // Undefined means the visitor hasn't made a timeline choice yet. Null explicitly follows Now.
+  const [selected,setSelected]=useState<number | null>();
   useEffect(()=>{
     const update=()=>setNow(Date.now());
     update();
@@ -29,6 +45,21 @@ function useSky(place?: Place) {
     document.addEventListener("visibilitychange",update);
     return ()=>{clearInterval(id);document.removeEventListener("visibilitychange",update);};
   },[]);
+  const history=useHistory(place,now);
+  const start=now-STEPS*QUARTER;
+  const time=selected==null ? now : Math.max(start,selected);
+  const step=selected==null ? STEPS : Math.max(0,Math.round((time-start)/QUARTER));
+  const weather=weatherAt(history.samples,time);
+  function seek(index:number) {
+    setSelected(index===STEPS ? null : start+index*QUARTER);
+  }
+  return { ...history, time, now, step, seek, weather, hasSought:selected!==undefined };
+}
+
+export function useHistory(place:Place|undefined,now:number) {
+  const observations=useCamera(place,now);
+  const [attempt,retry]=useState(0);
+  const [reading,setReading]=useState<{place:Place; samples?:Map<number,Weather>; zone?:string}>();
   const interval=Math.floor(now/QUARTER);
   useEffect(()=>{
     if(!place) {
@@ -43,7 +74,7 @@ function useSky(place?: Place) {
       try {
         const result=await fetch(weatherURL(target),{signal:controller.signal,referrerPolicy:"no-referrer"});
         if(!result.ok) throw Error();
-        const {minutely_15,timezone}=await result.json();
+        const {minutely_15,timezone}=await result.json() as {minutely_15:Parameters<typeof readHistory>[0]; timezone:string};
         const samples=readHistory(minutely_15);
         const zone=new Intl.DateTimeFormat("en",{timeZone:timezone}).resolvedOptions().timeZone;
         if(active) setReading({place:target,samples,zone});
@@ -57,19 +88,12 @@ function useSky(place?: Place) {
   },[place,attempt,interval]);
   const local=reading?.place===place ? reading : undefined;
   const zone=place?.zone ?? local?.zone;
-  const samples=local?.samples;
-  const start=now-STEPS*QUARTER;
-  const time=selected===null ? now : Math.max(start,selected);
-  const step=selected===null ? STEPS : Math.max(0,Math.round((time-start)/QUARTER));
-  const weather=weatherAt(samples,time);
-  function seek(index:number) {
-    setSelected(index===STEPS ? null : start+index*QUARTER);
-  }
-  return { time, now, step, seek, zone, samples, weather, pending: !!place && !local,
+  return { zone, observations, samples:local?.samples, pending: !!place && !local,
     refresh(){setReading(undefined);retry(n=>n+1);} };
 }
 
-function Location({place,change}:{place?:Place;change:(p?:Place)=>void}){
+export function Location({place,change}:{place?:Place;change:(p?:Place)=>void}){
+  const heading=useId();
   const dialog=useRef<HTMLDialogElement>(null);
   const request=useRef(0);
   const [status,setStatus]=useState("");
@@ -96,8 +120,8 @@ function Location({place,change}:{place?:Place;change:(p?:Place)=>void}){
       {place?.name ?? "Add local weather"}
       <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg>
     </button>
-    <dialog ref={dialog} className="place-modal" aria-labelledby="where" onClose={()=>request.current++}>
-      <div><h2 id="where">Whose light?</h2><button aria-label="Close location picker" onClick={()=>dialog.current?.close()}>×</button></div>
+    <dialog ref={dialog} className="place-modal" aria-labelledby={heading} onClose={()=>request.current++}>
+      <div><h2 id={heading}>Whose light?</h2><button aria-label="Close location picker" onClick={()=>dialog.current?.close()}>×</button></div>
       <p>Your clock sets the scene. Add weather to see how the sun, cloud, temperature and wind change the light.</p>
       <button className="nearby" onClick={locate} disabled={status.endsWith("…")}>Use my location</button>
       <p className="privacy">With permission, your browser sends coordinates rounded to 0.1° to Open-Meteo. Chromatic keeps your choice only while this page is open.</p>
@@ -112,12 +136,21 @@ function Location({place,change}:{place?:Place;change:(p?:Place)=>void}){
 export function useShimmer() {
   const [place,change]=useState<Place>();
   const sky=useSky(place);
+  const [mode,setMode]=useState(0);
+  const [paused,pause]=useState(true);
+  useEffect(()=>{
+    const pref=matchMedia("(prefers-reduced-motion: reduce)");
+    const update=()=>pause(pref.matches);
+    update();
+    pref.addEventListener("change",update);
+    return ()=>pref.removeEventListener("change",update);
+  },[]);
   const [pigment,setPigment]=useState(DEFAULT_SEED);
   const [chosen,setChosen]=useState(2);
   const [fixed,setFixed]=useState<string | null>(null);
   // Always calculate from the original pigment, never from a weather-adjusted result.
   // Keep the pre-hydration palette independent of the server and browser time zones.
-  const scene=compose(new Date(sky.time),pigment,sky.time ? place : {lat:0,lon:0},sky.weather);
+  const scene=compose(new Date(sky.time),pigment,sky.time ? place : {lat:0,lon:0},sky.weather,sky.observations);
   const live=fixed===null;
   const slot=live ? chosen : null;
   const seed=fixed ?? (sky.time ? scene.tones[chosen] : pigment);
@@ -134,7 +167,7 @@ export function useShimmer() {
     setChosen(index);
     setFixed(null);
   }
-  return {...sky,day,replay,pigment,place,change,scene,slot,follow,live,seed,clock,stamp,pin};
+  return {...sky,mode,setMode,paused,pause,day,replay,pigment,place,change,scene,slot,follow,live,seed,clock,stamp,pin};
 }
 
 type Props = {light:ReturnType<typeof useShimmer>; select:(index:number)=>void; copy:(text:string,label:string)=>void};
@@ -142,18 +175,18 @@ type Props = {light:ReturnType<typeof useShimmer>; select:(index:number)=>void; 
 function Timeline({light}:{light:Props["light"]}) {
   const {now,step,time,seek,clock,place,pigment,samples,weather,scene,day,zone,replay,pending}=light;
   // Compute the ribbon once per minute or new forecast, not on every pointer event.
-  const minute=Math.floor(now/60000)*60000;
+  const minute=light.observations?.length ? now : Math.floor(now/60000)*60000;
   const ribbon=useMemo(()=>{
     if(!minute) return null;
     return Array.from({length:STEPS+1},(_,i)=>{
       const instant=minute-(STEPS-i)*QUARTER;
-      const {tones}=compose(new Date(instant),pigment,place,weatherAt(samples,instant));
+      const {tones}=compose(new Date(instant),pigment,place,weatherAt(samples,instant),light.observations);
       return <i key={i} style={{background:"linear-gradient(to top,"+tones.join(",")+")"}}/>;
     });
-  },[minute,place,pigment,samples]);
+  },[minute,place,pigment,samples,light.observations]);
   const local=time ? day+" · "+clock(time) : "– –";
   const description=!place ? "Clock only" : pending ? "Loading weather…" :
-    weather ? scene.label+" · "+Math.round(weather.temperature_2m)+"°C" : "Sunlight only";
+    weather ? scene.label+" · "+Math.round(weather.temperature_2m)+"°C" : scene.observation ? "Camera and sunlight" : "Sunlight only";
   const fullTime=time ? new Date(time).toLocaleString("en-CA",{
     timeZone:zone,weekday:"long",hour:"2-digit",minute:"2-digit",timeZoneName:"short"
   }) : "";
@@ -182,21 +215,31 @@ function Timeline({light}:{light:Props["light"]}) {
   </section>;
 }
 
-export function Shimmer({light,select,copy}:Props) {
-  const {place,change,time,weather,pending,refresh,scene,clock,seed,slot}=light;
-  const [mode,setMode]=useState(0);
-  const [paused,pause]=useState(true);
+function CameraReading({light,copy}:Pick<Props,"light"|"copy">) {
+  const frame=light.scene.observation;
+  const status=frame ? (light.replay ? "Archived" : "Observed")+" · "+publication(frame)+" ET"
+    : !light.observations ? "Checking camera…" : "Interpreted · "+(light.weather ? "weather and light" : "sunlight");
+  return <section className="camera-reading" aria-label="Toronto camera colours">
+    <div className="camera-head">
+      <strong>Toronto skyline</strong><span role="status">{status}</span>
+    </div>
+    {frame ? <>
+      <p>Raw samples from the Gardiner at Bathurst. Chromatic keeps the middle colour and blends the others with local light.</p>
+      <div className="camera-strip">
+        {frame.colours.map((hex,i)=><button key={i} onClick={()=>copy(hex,"camera colour "+hex)}
+          aria-label={"Copy camera colour "+hex}><i style={{background:hex}}/>{hex}</button>)}
+      </div>
+    </> : light.observations && <p>{light.replay ? "No camera sample for this moment." : "No recent skyline sample. The camera will retry automatically."}</p>}
+    <p className="sky-credit"><CameraCredit/></p>
+  </section>;
+}
+
+export function Reflection({light,scene}:{light:Props["light"];scene:ReturnType<typeof compose>}) {
   const host=useRef<HTMLDivElement>(null);
   const art=useRef<ReturnType<typeof mountArt>>(undefined);
   const palette=scene.tones.join(" ");
+  const {mode,paused,time}=light;
   const {cloud,speed}=scene;
-  useEffect(()=>{
-    const pref=matchMedia("(prefers-reduced-motion: reduce)");
-    const update=()=>pause(pref.matches);
-    update();
-    pref.addEventListener("change",update);
-    return ()=>pref.removeEventListener("change",update);
-  },[]);
   useEffect(()=>{
     if(!time || !host.current) return;
     const settings={tones:palette.split(" "),mode,paused,speed,cloud};
@@ -204,20 +247,28 @@ export function Shimmer({light,select,copy}:Props) {
     else art.current.update(settings);
   },[palette,mode,paused,speed,cloud,time]);
   useEffect(()=>()=>{art.current?.destroy();art.current=undefined;},[]);
-  const zone=light.zone;
+  return <div ref={host} className="light-art" aria-hidden="true"/>;
+}
+
+export function Shimmer({light,select,copy}:Props) {
+  const {place,change,time,weather,pending,refresh,scene,clock,seed,slot,mode,setMode,paused,pause,zone}=light;
+  const palette=scene.tones.join(" ");
   const details=weather ? [scene.label, Math.round(weather.temperature_2m)+"°C",
     weather.cloud_cover+"% cloud",Math.round(weather.wind_speed_10m)+" km/h wind"].join("  ·  ") : "";
   const sun=place ? "Sun "+Math.round(scene.height)+"°" : "";
   const report=weather ? "Modelled weather at "+clock(weather.time*1000) : "";
+  const frame=scene.observation;
+  const toronto=nearbyCity(place)?.name==="Toronto";
   function share(){
     const date=new Date(time).toLocaleString("en-CA",{dateStyle:"medium",timeStyle:"long",timeZone:zone});
     copy(["Chromatic · Shimmer / "+finishes[mode],(place?.name ?? "Local time")+" · "+date,
       scene.title.join(" "),scene.story,sun,details,"Seed "+seed,palette,
+      frame && "Camera palette · "+new Date(frame.published).toISOString()+" · "+frame.colours.join(" ")+"\n"+credit,
       weather && report+" · Open-Meteo https://open-meteo.com/ (CC BY 4.0)"].filter(Boolean).join("\n"),"colour story");
   }
   return <section className="shimmer" aria-label="Shimmer colour stories">
     <div className="light-stage">
-      <div ref={host} className="light-art" aria-hidden="true"/>
+      <Reflection light={light} scene={scene}/>
       <div className="light-bar">
         <div className="light-stamp">
           <span className="sunburst" aria-hidden="true"/>
@@ -244,9 +295,10 @@ export function Shimmer({light,select,copy}:Props) {
       </div>
     </div>
     <Timeline light={light}/>
+    {toronto && <CameraReading light={light} copy={copy}/>}
     <div className="story-caption">
       <div><h2>Colours of this moment</h2><p>{slot===null ? "Choose a swatch to reconnect the lab to local light." : "The selected swatch sets the whole system. Pick another to follow it."}</p></div>
-      <button onClick={share} disabled={!time || pending}>
+      <button onClick={share} disabled={!time || pending || (toronto && !light.observations)}>
         <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><rect x="7" y="7" width="11" height="11" rx="2"/><path d="M4 13H3a1 1 0 0 1-1-1V4a2 2 0 0 1 2-2h8a1 1 0 0 1 1 1v1"/></svg>
         Copy story
       </button>

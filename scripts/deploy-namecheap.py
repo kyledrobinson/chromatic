@@ -58,7 +58,7 @@ rpc("notifications/initialized", notification=True)
 
 buffer = io.BytesIO()
 with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
-    for name in ("index.html", "assets", "icon.png", "og-canadian.png"):
+    for name in ("index.html", "assets", "icon.png", "og-canadian.png", "toronto.php"):
         path = ROOT / name
         if not path.exists():
             raise RuntimeError(f"Missing build output: {path}")
@@ -76,13 +76,13 @@ for i, offset in enumerate(range(0, len(artifact), 120000)):
 php = "$p=$argv[1];$out=fopen($p.'/site.tar.gz','wb');$files=glob($p.'/part-*.b64');sort($files);foreach($files as $f){$d=base64_decode(file_get_contents($f),true);if($d===false)exit(2);fwrite($out,$d);}fclose($out);if(hash_file('sha256',$p.'/site.tar.gz')!==$argv[2])exit(3);"
 run("php", ["-r", php, stage, digest])
 run("tar", ["-xzf", stage + "/site.tar.gz", "-C", stage])
-run("cp", ["-a", stage + "/assets", stage + "/icon.png", stage + "/og-canadian.png", "public_html/"])
+run("cp", ["-a", stage + "/toronto.php", stage + "/assets", stage + "/icon.png", stage + "/og-canadian.png", "public_html/"])
 run("cp", [stage + "/index.html", "public_html/.chromatic-next.html"])
 run("php", ["-r", "if(!rename('public_html/.chromatic-next.html','public_html/index.html'))exit(1);"])
 
 request = urllib.request.Request("https://shimm3r.com/", headers={"User-Agent": "Chromatic-Deploy/1.0"})
 with urllib.request.urlopen(request, timeout=30) as response:
-    if response.status != 200 or b"CHROMATIC" not in response.read():
+    if response.status != 200 or b"Perspectives" not in response.read():
         raise RuntimeError("Live site verification failed")
 print("Chromatic is live at https://shimm3r.com/")
 call("fs_rmdir", {"root": "home", "path": stage, "recursive": True})
